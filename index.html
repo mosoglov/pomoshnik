@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Голосовой помощник</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font-family: Arial, sans-serif; background: #f3f5f7; color: #222;
+         display: flex; flex-direction: column; }
+  header { background: #2c6e8f; color: #fff; padding: 12px 16px; font-size: 18px; font-weight: bold;
+           display: flex; align-items: center; }
+  header button { margin-left: auto; background: none; border: none; color: #fff; font-size: 22px; cursor: pointer; }
+  #top { display: flex; gap: 8px; align-items: center; padding: 8px 12px; flex-wrap: wrap; }
+  #top button { padding: 6px 14px; border: 1px solid #2c6e8f; background: #fff; color: #2c6e8f;
+                border-radius: 16px; font-weight: bold; cursor: pointer; }
+  #top button.on { background: #2c6e8f; color: #fff; }
+  #top label { margin-left: auto; font-size: 14px; }
+  #chat { flex: 1; overflow-y: auto; padding: 12px; }
+  .msg { max-width: 85%; padding: 10px 12px; margin: 6px 0; border-radius: 12px;
+         white-space: pre-wrap; line-height: 1.4; font-size: 16px; }
+  .user { background: #d9eefa; margin-left: auto; }
+  .bot  { background: #fff; border: 1px solid #dde3e8; }
+  .err  { background: #fdecea; color: #a12622; font-size: 14px; }
+  #status { min-height: 22px; padding: 0 14px; color: #666; font-style: italic; font-size: 14px; }
+  #bar { display: flex; gap: 8px; padding: 10px 12px; background: #fff; border-top: 1px solid #dde3e8; }
+  #mic { width: 64px; height: 64px; border-radius: 50%; border: none; background: #2c6e8f;
+         color: #fff; font-size: 28px; cursor: pointer; flex-shrink: 0; }
+  #mic.rec { background: #d93025; animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { transform: scale(1.08); } }
+  #txt { flex: 1; min-width: 0; font-size: 16px; padding: 8px; border: 1px solid #ccd; border-radius: 8px; resize: none; }
+  #send { width: 56px; flex-shrink: 0; border: none; border-radius: 8px; background: #4a9c5d; color: #fff;
+          font-size: 22px; cursor: pointer; }
+  #tools { display: flex; gap: 8px; padding: 0 12px 10px; background: #fff; }
+  #tools button { flex: 1; padding: 8px; border: 1px solid #ccd; background: #f7f7f7;
+                  border-radius: 8px; cursor: pointer; font-size: 14px; }
+  /* Окно настроек */
+  #setup { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: none;
+           align-items: center; justify-content: center; padding: 16px; }
+  #setup .box { background: #fff; border-radius: 12px; padding: 20px; width: 100%; max-width: 480px; }
+  #setup h3 { margin: 0 0 12px; }
+  #setup label { display: block; font-size: 14px; margin: 10px 0 4px; }
+  #setup input { width: 100%; padding: 8px; font-size: 15px; border: 1px solid #ccd; border-radius: 6px; }
+  #setup .row { display: flex; gap: 8px; margin-top: 16px; }
+  #setup .row button { flex: 1; padding: 10px; border: none; border-radius: 8px; font-size: 15px; cursor: pointer; }
+  #saveCfg { background: #2c6e8f; color: #fff; }
+  #closeCfg { background: #eee; }
+  #setup small { color: #666; }
+</style>
+</head>
+<body>
+<header>🎙 Голосовой помощник <button id="gear" title="Настройки">⚙</button></header>
+
+<div id="top">
+  <span>Язык речи:</span>
+  <button id="ru" class="on">RU</button>
+  <button id="ro">RO</button>
+  <label><input type="checkbox" id="voiceOn" checked> Озвучивать ответы</label>
+</div>
+
+<div id="chat"></div>
+<div id="status"></div>
+
+<div id="bar">
+  <button id="mic" title="Нажмите и говорите">🎤</button>
+  <textarea id="txt" rows="2" placeholder="Нажмите 🎤 и говорите — или напишите здесь"></textarea>
+  <button id="send" title="Отправить">➤</button>
+</div>
+<div id="tools">
+  <button id="stop">⏹ Замолчать</button>
+  <button id="clear">🗑 Новый разговор</button>
+</div>
+
+<div id="setup">
+  <div class="box">
+    <h3>Настройки подключения</h3>
+    <small>Вводятся один раз на каждом устройстве и хранятся только в этом браузере.</small>
+    <label for="cfgUrl">Адрес скрипта (ссылка на веб-приложение, заканчивается на /exec)</label>
+    <input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+    <label for="cfgPin">PIN-код</label>
+    <input id="cfgPin" type="password" inputmode="numeric" placeholder="PIN из свойств скрипта">
+    <div class="row">
+      <button id="closeCfg">Отмена</button>
+      <button id="saveCfg">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  var $ = function (id) { return document.getElementById(id); };
+  var lang = 'ru-RU';
+  var history = [];
+  var busy = false;
+
+  // ---------- Настройки (адрес скрипта и PIN) ----------
+  var cfg = { url: '', pin: '' };
+  function loadCfg() {
+    try { cfg = JSON.parse(localStorage.getItem('pomoshnik_cfg')) || cfg; } catch (e) {}
+  }
+  function saveCfg() {
+    try { localStorage.setItem('pomoshnik_cfg', JSON.stringify(cfg)); } catch (e) {}
+  }
+  function openSetup() {
+    $('cfgUrl').value = cfg.url || '';
+    $('cfgPin').value = cfg.pin || '';
+    $('setup').style.display = 'flex';
+  }
+  $('gear').onclick = openSetup;
+  $('closeCfg').onclick = function () { $('setup').style.display = 'none'; };
+  $('saveCfg').onclick = function () {
+    var url = $('cfgUrl').value.trim();
+    var pin = $('cfgPin').value.trim();
+    if (url.indexOf('https://script.google.com/') !== 0 || !/\/exec$/.test(url)) {
+      alert('Адрес должен начинаться с https://script.google.com/ и заканчиваться на /exec');
+      return;
+    }
+    if (!pin) { alert('Введите PIN-код'); return; }
+    cfg = { url: url, pin: pin };
+    saveCfg();
+    $('setup').style.display = 'none';
+    add('bot', 'Настройки сохранены. Можно говорить!');
+  };
+
+  // ---------- Язык ----------
+  function setLang(l) {
+    lang = l;
+    $('ru').classList.toggle('on', l === 'ru-RU');
+    $('ro').classList.toggle('on', l === 'ro-RO');
+    $('txt').placeholder = l === 'ru-RU'
+      ? 'Нажмите 🎤 и говорите — или напишите здесь'
+      : 'Apăsați 🎤 și vorbiți — sau scrieți aici';
+  }
+  $('ru').onclick = function () { setLang('ru-RU'); };
+  $('ro').onclick = function () { setLang('ro-RO'); };
+
+  // ---------- Чат ----------
+  function add(role, text) {
+    var d = document.createElement('div');
+    d.className = 'msg ' + role;
+    d.textContent = text;
+    $('chat').appendChild(d);
+    d.scrollIntoView({ behavior: 'smooth' });
+  }
+  function status(t) { $('status').textContent = t || ''; }
+
+  function send() {
+    var text = $('txt').value.trim();
+    if (!text || busy) return;
+    if (!cfg.url || !cfg.pin) { openSetup(); return; }
+    $('txt').value = '';
+    add('user', text);
+    history.push({ role: 'user', content: text });
+    busy = true;
+    status('Думаю…');
+
+    // Без заголовка Content-Type — так Google принимает запрос с другого сайта
+    fetch(cfg.url, {
+      method: 'POST',
+      body: JSON.stringify({ pin: cfg.pin, history: history })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (res) {
+        busy = false; status('');
+        if (res.ok) {
+          history.push({ role: 'assistant', content: res.answer });
+          add('bot', res.answer);
+          speak(res.answer);
+        } else {
+          history.pop();
+          add('err', 'Ошибка: ' + res.error);
+          if (/PIN/.test(res.error)) openSetup();
+        }
+      })
+      .catch(function (err) {
+        busy = false; status('');
+        history.pop();
+        add('err', 'Нет связи со скриптом. Проверьте адрес в настройках ⚙ и интернет. (' + err.message + ')');
+      });
+  }
+  $('send').onclick = send;
+  $('txt').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  });
+
+  // ---------- Распознавание речи ----------
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var rec = null, listening = false;
+
+  $('mic').onclick = function () {
+    if (!SR) {
+      add('err', 'Этот браузер не умеет распознавать речь. Откройте страницу в Chrome ' +
+                 'или используйте кнопку микрофона на клавиатуре телефона.');
+      return;
+    }
+    if (listening) { rec.stop(); return; }
+    if (window.speechSynthesis) speechSynthesis.cancel();
+
+    var finalText = '';
+    rec = new SR();
+    rec.lang = lang;
+    rec.interimResults = true;
+    rec.continuous = false;
+
+    rec.onstart = function () { listening = true; $('mic').classList.add('rec'); status('Слушаю…'); };
+    rec.onresult = function (e) {
+      var interim = '';
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) finalText += e.results[i][0].transcript;
+        else interim += e.results[i][0].transcript;
+      }
+      $('txt').value = (finalText + interim).trim();
+    };
+    rec.onerror = function (e) {
+      var m = {
+        'not-allowed': 'Нет доступа к микрофону. Нажмите на значок слева от адреса сайта и разрешите микрофон.',
+        'service-not-allowed': 'Браузер запретил распознавание речи. Используйте микрофон на клавиатуре.',
+        'no-speech': 'Ничего не услышал. Нажмите 🎤 и попробуйте ещё раз.',
+        'network': 'Нет связи с сервисом распознавания речи.',
+        'audio-capture': 'Микрофон не найден.'
+      };
+      add('err', m[e.error] || ('Ошибка распознавания: ' + e.error));
+    };
+    rec.onend = function () {
+      listening = false; $('mic').classList.remove('rec'); status('');
+      if (finalText.trim()) send();
+    };
+    rec.start();
+  };
+
+  // ---------- Озвучивание ответа ----------
+  function speak(text) {
+    if (!$('voiceOn').checked || !window.speechSynthesis) return;
+    var clean = text.replace(/[*#`_>|]/g, '').replace(/\n+/g, '. ');
+    var cyr = (clean.match(/[а-яё]/gi) || []).length;
+    var lat = (clean.match(/[a-zăâîșşțţ]/gi) || []).length;
+    var l = cyr >= lat ? 'ru' : 'ro';
+    var voice = speechSynthesis.getVoices().filter(function (v) {
+      return v.lang.toLowerCase().indexOf(l) === 0;
+    })[0];
+    speechSynthesis.cancel();
+    var parts = clean.match(/[^.!?]+[.!?]*/g) || [clean];
+    parts.forEach(function (p) {
+      if (!p.trim()) return;
+      var u = new SpeechSynthesisUtterance(p.trim());
+      u.lang = l === 'ru' ? 'ru-RU' : 'ro-RO';
+      if (voice) u.voice = voice;
+      speechSynthesis.speak(u);
+    });
+  }
+  if (window.speechSynthesis) {
+    speechSynthesis.getVoices();
+    speechSynthesis.onvoiceschanged = function () { speechSynthesis.getVoices(); };
+  }
+
+  // ---------- Кнопки ----------
+  $('stop').onclick = function () { if (window.speechSynthesis) speechSynthesis.cancel(); };
+  $('clear').onclick = function () {
+    history = []; $('chat').innerHTML = '';
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    add('bot', 'Начинаем новый разговор. Слушаю вас!');
+  };
+
+  // ---------- Старт ----------
+  loadCfg();
+  add('bot', 'Здравствуйте! Нажмите 🎤 и говорите. Bună ziua! Apăsați 🎤 și vorbiți.');
+  if (!cfg.url || !cfg.pin) openSetup();
+</script>
+</body>
+</html>

@@ -90,7 +90,7 @@
 <script>
   var $ = function (id) { return document.getElementById(id); };
   var lang = 'ru-RU';
-  var history = [];
+  var chatHistory = [];
   var busy = false;
 
   // ---------- Настройки (адрес скрипта и PIN) ----------
@@ -150,31 +150,31 @@
     if (!cfg.url || !cfg.pin) { openSetup(); return; }
     $('txt').value = '';
     add('user', text);
-    history.push({ role: 'user', content: text });
+    chatHistory.push({ role: 'user', content: text });
     busy = true;
     status('Думаю…');
 
     // Без заголовка Content-Type — так Google принимает запрос с другого сайта
     fetch(cfg.url, {
       method: 'POST',
-      body: JSON.stringify({ pin: cfg.pin, history: history })
+      body: JSON.stringify({ pin: cfg.pin, history: chatHistory })
     })
       .then(function (r) { return r.json(); })
       .then(function (res) {
         busy = false; status('');
         if (res.ok) {
-          history.push({ role: 'assistant', content: res.answer });
+          chatHistory.push({ role: 'assistant', content: res.answer });
           add('bot', res.answer);
           speak(res.answer);
         } else {
-          history.pop();
+          chatHistory.pop();
           add('err', 'Ошибка: ' + res.error);
           if (/PIN/.test(res.error)) openSetup();
         }
       })
       .catch(function (err) {
         busy = false; status('');
-        history.pop();
+        chatHistory.pop();
         add('err', 'Нет связи со скриптом. Проверьте адрес в настройках ⚙ и интернет. (' + err.message + ')');
       });
   }
@@ -256,7 +256,7 @@
   // ---------- Кнопки ----------
   $('stop').onclick = function () { if (window.speechSynthesis) speechSynthesis.cancel(); };
   $('clear').onclick = function () {
-    history = []; $('chat').innerHTML = '';
+    chatHistory = []; $('chat').innerHTML = '';
     if (window.speechSynthesis) speechSynthesis.cancel();
     add('bot', 'Начинаем новый разговор. Слушаю вас!');
   };

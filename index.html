@@ -52,7 +52,7 @@
 </style>
 </head>
 <body>
-<header>🎙 Голосовой помощник <button id="gear" title="Настройки">⚙</button></header>
+<header><span id="title">🎙 Голосовой помощник</span> <button id="gear" title="Настройки / Setări">⚙</button></header>
 
 <div id="top">
   <span>Язык речи:</span>
@@ -80,8 +80,13 @@
     <small>Вводятся один раз на каждом устройстве и хранятся только в этом браузере.</small>
     <label for="cfgUrl">Адрес скрипта (ссылка на веб-приложение, заканчивается на /exec)</label>
     <input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
-    <label for="cfgPin">PIN-код</label>
+    <label for="cfgPin">PIN-код / Cod PIN</label>
     <input id="cfgPin" type="password" placeholder="PIN из свойств скрипта" autocomplete="off" autocapitalize="off">
+    <label for="cfgMode">Режим / Regim</label>
+    <select id="cfgMode" style="width:100%;padding:8px;font-size:15px;border:1px solid #ccd;border-radius:6px;">
+      <option value="buh">Бухгалтер</option>
+      <option value="teacher">Învățător (clasele primare)</option>
+    </select>
     <div class="row">
       <button id="closeCfg">Отмена</button>
       <button id="saveCfg">Сохранить</button>
@@ -96,7 +101,7 @@
   var busy = false;
 
   // ---------- Настройки (адрес скрипта и PIN) ----------
-  var cfg = { url: '', pin: '' };
+  var cfg = { url: '', pin: '', mode: 'buh' };
   function loadCfg() {
     try { cfg = JSON.parse(localStorage.getItem('pomoshnik_cfg')) || cfg; } catch (e) {}
   }
@@ -106,6 +111,7 @@
   function openSetup() {
     $('cfgUrl').value = cfg.url || '';
     $('cfgPin').value = cfg.pin || '';
+    $('cfgMode').value = cfg.mode || 'buh';
     $('setup').style.display = 'flex';
   }
   $('gear').onclick = openSetup;
@@ -118,10 +124,13 @@
       return;
     }
     if (!pin) { alert('Введите PIN-код'); return; }
-    cfg = { url: url, pin: pin };
+    cfg = { url: url, pin: pin, mode: $('cfgMode').value };
     saveCfg();
     $('setup').style.display = 'none';
-    add('bot', 'Настройки сохранены. Можно говорить!');
+    applyMode();
+    add('bot', cfg.mode === 'teacher'
+      ? 'Setările au fost salvate. Puteți vorbi!'
+      : 'Настройки сохранены. Можно говорить!');
   };
 
   // ---------- Язык ----------
@@ -160,7 +169,7 @@
     // Без заголовка Content-Type — так Google принимает запрос с другого сайта
     fetch(cfg.url, {
       method: 'POST',
-      body: JSON.stringify({ pin: cfg.pin, history: chatHistory })
+      body: JSON.stringify({ pin: cfg.pin, history: chatHistory, mode: cfg.mode || 'buh' })
     })
       .then(function (r) { return r.json(); })
       .then(function (res) {
@@ -274,11 +283,23 @@
   $('clear').onclick = function () {
     chatHistory = []; $('chat').innerHTML = '';
     if (window.speechSynthesis) speechSynthesis.cancel();
-    add('bot', 'Начинаем новый разговор. Слушаю вас!');
+    add('bot', cfg.mode === 'teacher' ? 'Începem o conversație nouă. Vă ascult!' : 'Начинаем новый разговор. Слушаю вас!');
   };
+
+  // ---------- Режим ----------
+  function applyMode() {
+    var t = cfg.mode === 'teacher';
+    $('title').textContent = t ? '🎙 Asistent vocal — Învățător' : '🎙 Голосовой помощник';
+    document.title = t ? 'Asistent vocal' : 'Голосовой помощник';
+    setLang(t ? 'ro-RO' : 'ru-RU');
+    $('stop').textContent = t ? '⏹ Taci' : '⏹ Замолчать';
+    $('clear').textContent = t ? '🗑 Conversație nouă' : '🗑 Новый разговор';
+    $('voiceOn').parentNode.lastChild.textContent = t ? ' Citește răspunsurile' : ' Озвучивать ответы';
+  }
 
   // ---------- Старт ----------
   loadCfg();
+  applyMode();
   add('bot', 'Здравствуйте! Нажмите 🎤 и говорите. Bună ziua! Apăsați 🎤 și vorbiți.');
   if (!cfg.url || !cfg.pin) openSetup();
 </script>

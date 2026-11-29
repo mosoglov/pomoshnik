@@ -23,6 +23,8 @@
   .user { background: #d9eefa; margin-left: auto; }
   .bot  { background: #fff; border: 1px solid #dde3e8; }
   .err  { background: #fdecea; color: #a12622; font-size: 14px; }
+  .src  { font-size: 13px; margin-top: 8px; padding-top: 6px; border-top: 1px dashed #ccd; }
+  .src a { color: #2c6e8f; display: block; margin: 2px 0; word-break: break-word; }
   #status { min-height: 22px; padding: 0 14px; color: #666; font-style: italic; font-size: 14px; }
   #bar { display: flex; gap: 8px; padding: 10px 12px; background: #fff; border-top: 1px solid #dde3e8; }
   #mic { width: 64px; height: 64px; border-radius: 50%; border: none; background: #2c6e8f;
@@ -79,7 +81,7 @@
     <label for="cfgUrl">Адрес скрипта (ссылка на веб-приложение, заканчивается на /exec)</label>
     <input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
     <label for="cfgPin">PIN-код</label>
-    <input id="cfgPin" type="password" inputmode="numeric" placeholder="PIN из свойств скрипта">
+    <input id="cfgPin" type="password" placeholder="PIN из свойств скрипта" autocomplete="off" autocapitalize="off">
     <div class="row">
       <button id="closeCfg">Отмена</button>
       <button id="saveCfg">Сохранить</button>
@@ -141,6 +143,7 @@
     d.textContent = text;
     $('chat').appendChild(d);
     d.scrollIntoView({ behavior: 'smooth' });
+    return d;
   }
   function status(t) { $('status').textContent = t || ''; }
 
@@ -164,7 +167,20 @@
         busy = false; status('');
         if (res.ok) {
           chatHistory.push({ role: 'assistant', content: res.answer });
-          add('bot', res.answer);
+          var d = add('bot', res.answer);
+          if (res.sources && res.sources.length) {
+            var s = document.createElement('div');
+            s.className = 'src';
+            s.appendChild(document.createTextNode('Источники:'));
+            res.sources.forEach(function (x) {
+              var a = document.createElement('a');
+              a.href = x.url; a.target = '_blank'; a.rel = 'noopener';
+              a.textContent = x.title;
+              s.appendChild(a);
+            });
+            d.appendChild(s);
+            d.scrollIntoView({ behavior: 'smooth' });
+          }
           speak(res.answer);
         } else {
           chatHistory.pop();
